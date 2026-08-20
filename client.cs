@@ -55,11 +55,16 @@ namespace WerkplekGebondenPrinter {
             get {
                 // wanneer explorer al geopend is wordt clientname niet geupdate binnen die explorer.exe
                 // direct het register uitlezen is betrouwbaarder
+                // Omnissa gebruikt ViewClient_Machine_Name
                 // Citrix gebruikt CSWorkStationName
-                // Windows gebruikt CLIENTNAME
-                // todo: Omnissa zou ook CSWorkStationName moeten gebruiken
+                // Windows gebruikt CLIENTNAME environment variable
                 try {
-                    return (Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "CSWorkStationName", Environment.GetEnvironmentVariable("CLIENTNAME"))).ToString();
+
+                    return (string) (Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "ViewClient_Machine_Name", null)
+                        ?? Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "CSWorkStationName", null)
+                        ?? Environment.GetEnvironmentVariable("CLIENTNAME")
+                        ?? "HOSTNAME-NOT-FOUND");
+
                 } catch {
                     return "ERROR-GETTING-HOSTNAME";
                 }
@@ -522,8 +527,6 @@ namespace WerkplekGebondenPrinter {
                         break;
                 }
             }
-            
-
         }
 
         [STAThread]
