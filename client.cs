@@ -110,7 +110,7 @@ namespace WerkplekGebondenPrinter {
                     // \\printserver1\print1 wordt dan \\printserver1.domein.local\print1
                     .Where(item => Printers.Where(x => (x.UncName.Equals(Regex.Replace(item, @"\\\\([^\.]*)\\", @"\\$1." + System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName + "\\"), StringComparison.OrdinalIgnoreCase))).ToList().Count != 0) // filter niet gepubliceerde printers
                     .ToList();
-            } catch (Win32Exception e) {
+            } catch (Win32Exception) {
                 Trace.TraceError("fout printers ophalen, spooler disabled?");
                 return new List<string> { "error" };
             }

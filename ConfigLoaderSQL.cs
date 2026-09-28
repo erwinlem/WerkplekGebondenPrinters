@@ -29,8 +29,9 @@ create table WerkplekPrinters (
             printers.Clear();
             DataSet dataset = new DataSet();
             using (SqlConnection connection = new SqlConnection(Config.Settings["ConfigLoaderSQL.connectionString"])) {
-                SqlDataAdapter adapter = new SqlDataAdapter();
-                adapter.SelectCommand = new SqlCommand("select printer from WerkplekPrinters where werkplek = @werkplek", connection);
+                SqlDataAdapter adapter = new SqlDataAdapter {
+                    SelectCommand = new SqlCommand("select printer from WerkplekPrinters where werkplek = @werkplek", connection)
+                };
                 adapter.SelectCommand.Parameters.AddWithValue("@werkplek", Config.Hostname);
                 adapter.Fill(dataset);
                 foreach (DataRow row in dataset.Tables[0].Rows) {
