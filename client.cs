@@ -10,12 +10,15 @@ using System.Drawing.Printing;
 using System.IO;
 using System.Linq;
 using System.Management;
+using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Timers;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Forms;
+using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media.Imaging;
 using System.Xml;
@@ -51,6 +54,8 @@ namespace WerkplekGebondenPrinter {
     }
 
     public class Config {
+
+        private static string hostname = null;
         public static string Hostname {
             get {
                 // wanneer explorer al geopend is wordt clientname niet geupdate binnen die explorer.exe
@@ -59,15 +64,18 @@ namespace WerkplekGebondenPrinter {
                 // Citrix gebruikt CSWorkStationName
                 // Windows gebruikt CLIENTNAME environment variable
                 try {
-
-                    return (string) (Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "ViewClient_Machine_Name", null)
-                        ?? Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "CSWorkStationName", null)
+                    hostname = hostname 
+                        ?? (string)Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "CSWorkStationName", null)
+                        ?? Environment.GetEnvironmentVariable("ViewClient_Machine_Name")
                         ?? Environment.GetEnvironmentVariable("CLIENTNAME")
-                        ?? "HOSTNAME-NOT-FOUND");
-
+                        ?? "HOSTNAME-NOT-FOUND";
                 } catch {
-                    return "ERROR-GETTING-HOSTNAME";
+                    hostname = "ERROR-GETTING-HOSTNAME";
                 }
+                return hostname;
+            }
+            set { 
+                hostname = value;
             }
         }
 
@@ -76,7 +84,8 @@ namespace WerkplekGebondenPrinter {
             { "CommentFilter", "^(ETK-Medicatie|ETK-LAB|ETK-RODEBALK|ETK-STAM|A4|ETK-Patient|Polsband|PolsbandB|PolsbandK|ETK-PAPO)$" },
             { "ConfigLoaderSQL.connectionString", "Server=SQLSERVER;Database=DATABASE;Trusted_Connection=True;" },
             { "ConfigLoader" , "ConfigLoaderBestand"},
-            { "PrinterLoader" , "PrinterLoaderDummy"}
+            { "PrinterLoader" , "PrinterLoaderDummy"},
+            { "Admin" , "True"}
         };
 
         public static Config config;
@@ -325,7 +334,7 @@ namespace WerkplekGebondenPrinter {
         }
 
         public void LoadPrinters() {
-            viewModel.TB_Werkplek = "Werkplek - " + Config.Hostname;
+            viewModel.TB_Werkplek = Config.Hostname;
 
             printerTable.Clear();
 
@@ -371,7 +380,8 @@ namespace WerkplekGebondenPrinter {
         <Grid.ColumnDefinitions><ColumnDefinition  Width='*' SharedSizeGroup='A'/><ColumnDefinition  Width='100' SharedSizeGroup='A'/><ColumnDefinition  Width='*' SharedSizeGroup='A'/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height='Auto'/><RowDefinition Height='*'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
 
-        <TextBlock Name='TB_Werkplek' Text='{Binding TB_Werkplek}' FontSize='20' Grid.Column='0' Grid.Row='0' />
+        <TextBlock Text='Werkplek - ' FontSize='20' Grid.Column='0' Grid.Row='0' />
+        <TextBox Name='TB_Werkplek' Text='{Binding TB_Werkplek}' IsReadOnly='True' BorderThickness='0' FontSize='20' Height='24' Grid.Column='0' Grid.Row='0' Margin='108,0,0,0'/>
         <TextBlock Text='Filter:' FontSize='20' TextAlignment='Right' Grid.Column='1' Grid.Row='0' />
         <TextBox Name='TB_Filter' Text='{Binding TB_Filter, UpdateSourceTrigger=PropertyChanged}' FontSize='24' Height='32' IsEnabled='True' Grid.Column='3' Grid.Row='0' />
 
@@ -425,6 +435,27 @@ namespace WerkplekGebondenPrinter {
 
             ((DataGrid)this.FindName("printers")).ItemsSource = printerTable.DefaultView;
             ((DataGrid)this.FindName("printerType")).ItemsSource = printerTypeTable.DefaultView;
+
+            // admin changes
+            if (Config.Settings["Admin"] == "True") {
+                ((TextBox)this.FindName("TB_Werkplek")).IsReadOnly = false;
+                ((TextBox)this.FindName("TB_Werkplek")).KeyDown += (s, e) => {
+                    // pas controleren als iemand op enter drukt anders wordt het wel heel traag
+                    if (e.Key == Key.Enter) {
+                        TextBox tb = (TextBox)e.Source;
+                        tb.Background = System.Windows.Media.Brushes.Blue;
+                        try {
+                            Dns.GetHostAddresses(tb.Text);
+                            Config.Hostname = tb.Text;
+                            tb.Background = System.Windows.Media.Brushes.Green;
+                        } catch {
+                            tb.Background = System.Windows.Media.Brushes.Red;
+                        }
+                        e.Handled = true;
+                    }
+                    Trace.TraceInformation("Hostname change");
+                };
+            }
         }
 
         public void ApplyChanges() {
