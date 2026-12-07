@@ -13,7 +13,6 @@ using System.Management;
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Timers;
 using System.Windows;
 using System.Windows.Controls;
@@ -55,7 +54,7 @@ namespace WerkplekGebondenPrinter {
 
     public class Config {
 
-        private static string hostname = null;
+        private static string hostname_override = null;
         public static string Hostname {
             get {
                 // wanneer explorer al geopend is wordt clientname niet geupdate binnen die explorer.exe
@@ -63,19 +62,20 @@ namespace WerkplekGebondenPrinter {
                 // Omnissa gebruikt ViewClient_Machine_Name
                 // Citrix gebruikt CSWorkStationName
                 // Windows gebruikt CLIENTNAME environment variable
+                var hostname_local ="";
                 try {
-                    hostname = hostname 
+                    hostname_local = hostname_override
                         ?? (string)Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "CSWorkStationName", null)
-                        ?? Environment.GetEnvironmentVariable("ViewClient_Machine_Name")
+                        ?? (string)Registry.GetValue(@"HKEY_CURRENT_USER\Volatile Environment", "ViewClient_Machine_Name", null)
                         ?? Environment.GetEnvironmentVariable("CLIENTNAME")
                         ?? "HOSTNAME-NOT-FOUND";
                 } catch {
-                    hostname = "ERROR-GETTING-HOSTNAME";
+                    hostname_local = "ERROR-GETTING-HOSTNAME";
                 }
-                return hostname;
+                return hostname_local;
             }
-            set { 
-                hostname = value;
+            set {
+                hostname_override = value;
             }
         }
 
@@ -107,18 +107,21 @@ namespace WerkplekGebondenPrinter {
             }
         }
 
-        public List<string> GetInstalledWPGPrinters() {
+       public IEnumerable<string> GetInstalledWPGPrinters() {
             try {
-                Trace.TraceInformation(String.Join("\n",
-                        PrinterSettings.InstalledPrinters.Cast<string>()
-                    .Select(item => Regex.Replace(item, @"^\\\\([^\.]*)\\", @"\\$1." + System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName + "\\"))
-                    ));
-                return PrinterSettings.InstalledPrinters
+                // Zorg ervoor dat er altijd een FQDN wordt gebruikt bij het vergelijken, zo komen ze ook uit het ad rollen.
+                // \\printserver1\print1 wordt dan \\printserver1.domein.local\print1
+                List<string> p =
+                    PrinterSettings.InstalledPrinters
                     .Cast<string>()
-                    // Zorg ervoor dat er altijd een FQDN wordt gebruikt bij het vergelijken, zo komen ze ook uit het ad rollen.
-                    // \\printserver1\print1 wordt dan \\printserver1.domein.local\print1
-                    .Where(item => Printers.Where(x => (x.UncName.Equals(Regex.Replace(item, @"\\\\([^\.]*)\\", @"\\$1." + System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName + "\\"), StringComparison.OrdinalIgnoreCase))).ToList().Count != 0) // filter niet gepubliceerde printers
+                    .Select(item => Regex.Replace(item, @"^\\\\([^\.]*)\\", @"\\$1." + System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName + "\\"))
                     .ToList();
+                IEnumerable<string> p2 = p
+                .Where(item =>
+                    Printers.Where(x =>
+                    (x.UncName.Equals(Regex.Replace(item, @"\\\\([^\.]*)\\", @"\\$1." + System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName + "\\"), StringComparison.OrdinalIgnoreCase))).ToList().Count != 0)
+                ;
+                return p2;
             } catch (Win32Exception) {
                 Trace.TraceError("fout printers ophalen, spooler disabled?");
                 return new List<string> { "error" };
@@ -135,14 +138,15 @@ namespace WerkplekGebondenPrinter {
             ApplyPrintlist(werkplekPrinter.Printers, GetInstalledWPGPrinters());
         }
 
-        public IEnumerable<(string Printer, string Side)> DiffPrinters(List<string> printersNew, List<string> printersOld) {
+        public IEnumerable<(string Printer, string Side)> DiffPrinters(IEnumerable<string> printersNew, IEnumerable<string> printersOld) {
 
             Regex StripDomainRegex = new Regex(@"\.[^\\]+", RegexOptions.Compiled);
             var printersNew2 = printersNew.Select(p => StripDomainRegex.Replace(p, "")); // todo: optioneel vervangen met domeinnaam
             var printersOld2 = printersOld.Select(p => StripDomainRegex.Replace(p, ""));
 
             Trace.TraceInformation("nieuwe printers : " + string.Join(",", printersNew2));
-            Trace.TraceInformation("oude printers : " + string.Join(",", printersOld2));
+            Trace.TraceInformation("oude printers : " + string.Join(",", printersOld));
+            Trace.TraceInformation("oude printers stripped: " + string.Join(",", printersOld2));
             return printersNew2
                 .Union(printersOld2, StringComparer.OrdinalIgnoreCase)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -157,7 +161,7 @@ namespace WerkplekGebondenPrinter {
 
         }
 
-        public void ApplyPrintlist(List<string> printersNew, List<string> printersOld) {
+        public void ApplyPrintlist(IEnumerable<string> printersNew, IEnumerable<string> printersOld) {
             var compare = DiffPrinters(printersNew, printersOld);
             foreach (var entry in compare) {
                 var printer = entry.Printer;
