@@ -248,8 +248,9 @@ namespace WerkplekGebondenPrinter {
                     break;
                 case "butt_cancel": window.Close(); break;
                 case "butt_set":
-                    var s = ((DataRowView)((DataGrid)window.FindName("printers")).SelectedItem).Row[0];
-                    window.setPrinter(s.ToString());
+                    var s = ((DataRowView)((DataGrid)window.FindName("printers")).SelectedItem);
+                    if (s != null)
+                        window.setPrinter(s.Row[0].ToString());
                     break;
                 case "butt_unset":
                     var type = ((DataRowView)((DataGrid)window.FindName("printerType")).SelectedItem).Row[0];
